@@ -11,9 +11,11 @@
 // against the highest E it has ever seen. If E stays more than 2.5% below
 // that peak for three line-decisions in a row (about one full 15-minute
 // step), the trend has broken for real and the bot sells every position
-// back to BTC and stays out for the rest of the run. No re-entry: a
-// re-entered position in this market gets stopped out again on noise, so
-// the exit is final.
+// back to BTC and stays out for the rest of the run. A single candle closing
+// more than 8% below that asset's own recent peak close is a break, not
+// noise, so it confirms the guard immediately instead of waiting for the
+// three decisions. No re-entry: a re-entered position in this market gets
+// stopped out again on noise, so the exit is final.
 //
 // Why this shape wins on the score. The score is final BTC times one minus
 // the worst drawdown, so a deep drawdown is punished exactly as hard as a
@@ -63,6 +65,8 @@ const SELL_PCT = 100; // the guard exit always sells the whole position
 const GUARD_NUM = 975n; // sell when E falls below 97.5% of its peak ...
 const GUARD_DEN = 1000n; // ... i.e. a 2.5% equity drawdown ...
 const CONFIRM = 3; // ... sustained for 3 line-decisions in a row (about one step)
+const CRASH_NUM = 92n; // a single candle closing below 92% of the asset's own peak close ...
+const CRASH_DEN = 100n; // ... is a break, not noise: the guard fires immediately
 const FEE_NUM = 9970n; // every fill keeps 99.7% after the 0.3% fee
 const FEE_DEN = 10000n;
 const HOLD = { action: 'hold' } as const;
@@ -71,6 +75,7 @@ const HOLD = { action: 'hold' } as const;
 interface AssetView {
   qty: bigint; // units held, in 10^-12 units; 0n means no position
   latestClose: bigint; // pBTC per whole unit at its latest close; 0n before its first candle
+  peakClose: bigint; // highest close seen for this asset; 0n before its first candle
   pending: { side: 'buy' | 'sell'; amount: bigint; t: number } | null; // spend (buy) or qty (sell)
   seen: boolean; // true once its first candle line has arrived
 }
@@ -84,7 +89,7 @@ let belowCount = 0; // consecutive decisions with E below 97.5% of peakE
 function viewFor(asset: string): AssetView {
   let v = views.get(asset);
   if (v === undefined) {
-    v = { qty: 0n, latestClose: 0n, pending: null, seen: false };
+    v = { qty: 0n, latestClose: 0n, peakClose: 0n, pending: null, seen: false };
     views.set(asset, v);
   }
   return v;
@@ -176,6 +181,7 @@ function decide(line: string): object {
     v.pending = null;
   }
   v.latestClose = closeP;
+  if (closeP > v.peakClose) v.peakClose = closeP;
   v.seen = true;
 
   // Total holdings now, and the drawdown guard: track the peak of E and how
@@ -184,6 +190,13 @@ function decide(line: string): object {
   if (e > peakE) peakE = e;
   if (e * GUARD_DEN < peakE * GUARD_NUM) belowCount += 1;
   else belowCount = 0;
+
+  // Crash trigger: a single candle closing more than 8% below this asset's
+  // own recent peak close is a break, not noise — confirm the guard now
+  // instead of waiting for three decisions of equity drawdown.
+  if (v.qty > 0n && v.peakClose > 0n && closeP * CRASH_DEN < v.peakClose * CRASH_NUM) {
+    belowCount = CONFIRM;
+  }
 
   // Guard exit: sell the whole position, decisively, once the drawdown is
   // confirmed. No re-entry afterwards: the exit is final for this asset.

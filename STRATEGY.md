@@ -25,9 +25,11 @@ every entry that traded.
    latest close — against the highest E it has ever seen. If E stays more
    than 2.5% below that peak for three line-decisions in a row (about one
    full 15-minute step), the trend has broken for real and the bot sells
-   100% of every position back to BTC. The exit is final: there is no
-   re-entry, because a re-entered position in this market gets stopped out
-   again on noise.
+   100% of every position back to BTC. A single candle closing more than
+   8% below that asset's own recent peak close confirms the guard
+   immediately instead of waiting for the three decisions. The exit is
+   final: there is no re-entry, because a re-entered position in this
+   market gets stopped out again on noise.
 4. **Exact bookkeeping.** The bot tracks its own BTC balance, positions
    and pending orders with BigInt integer arithmetic, modelling fills at
    the next candle's open with the 0.3% fee, exactly as the rules state.
@@ -51,6 +53,8 @@ every entry that traded.
 
 - Buy size 33% of total holdings per asset.
 - Guard: 2.5% equity drawdown, confirmed over 3 consecutive decisions.
+- Crash trigger: a single candle closing more than 8% below the asset's
+  own recent peak close confirms the guard immediately.
 - Guard exit: sell 100% of each position.
 
 Nothing is tuned to the exact practice candles: the guard level sits just
